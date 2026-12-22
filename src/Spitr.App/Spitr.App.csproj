@@ -8,6 +8,8 @@
     <RootNamespace>Spitr.App</RootNamespace>
     <AssemblyName>Spitr</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Logo des macOS-Originals; gilt auch für alle Fenster ohne eigenes Icon. -->
+    <ApplicationIcon>Assets\Spitr.ico</ApplicationIcon>
     <!-- Erlaubt den Compile-Check auf dem Entwicklungs-Mac (laufen kann es dort nicht). -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <!-- Win11-Fluent-Theme inkl. Dark Mode. -->
@@ -24,6 +26,10 @@
     <PackageReference Include="Microsoft.Windows.CsWin32">
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\Spitr.ico" />
   </ItemGroup>
 
   <ItemGroup>

@@ -87,13 +87,14 @@ public sealed class TrayIconController : IDisposable
     }
 
     /// <summary>
-    /// Zustands-Icons zur Laufzeit zeichnen (gefüllter Kreis in Statusfarbe mit
-    /// hellem Mikro-Punkt) — kein Asset-Handling, bis in Phase 4 ein richtiges
-    /// Icon-Set kommt. Icons werden pro Zustand gecacht.
+    /// Im Ruhezustand das Spitr-Logo; alle übrigen Zustände werden zur Laufzeit
+    /// gezeichnet (gefüllter Kreis in Statusfarbe mit hellem Mikro-Punkt).
+    /// Icons werden pro Zustand gecacht.
     /// </summary>
     private Icon IconFor(TrayState state)
     {
         if (_icons.TryGetValue(state, out var cached)) return cached;
+        if (state == TrayState.Idle) return _icons[state] = LoadLogo();
 
         var color = state switch
         {
@@ -101,8 +102,7 @@ public sealed class TrayIconController : IDisposable
             TrayState.Command => Color.FromArgb(90, 120, 240),
             TrayState.Transcribing => Color.FromArgb(240, 170, 50),
             TrayState.Paused => Color.FromArgb(130, 130, 130),
-            TrayState.Error => Color.FromArgb(200, 90, 30),
-            _ => Color.FromArgb(70, 70, 70),
+            _ => Color.FromArgb(200, 90, 30), // Error
         };
 
         using var bitmap = new Bitmap(32, 32);
@@ -119,6 +119,13 @@ public sealed class TrayIconController : IDisposable
         var icon = Icon.FromHandle(bitmap.GetHicon());
         _icons[state] = icon;
         return icon;
+    }
+
+    private static Icon LoadLogo()
+    {
+        using var stream = Application.GetResourceStream(
+            new Uri("pack://application:,,,/Assets/Spitr.ico")).Stream;
+        return new Icon(stream, 32, 32);
     }
 
     /// <summary>Kurze Tray-Benachrichtigung (z. B. „Ziel-Fenster ist erhöht …").</summary>
