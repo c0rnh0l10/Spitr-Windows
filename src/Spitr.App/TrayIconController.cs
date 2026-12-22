@@ -121,11 +121,18 @@ public sealed class TrayIconController : IDisposable
         return icon;
     }
 
+    /// <summary>
+    /// Lädt das Logo als Icon OHNE eigenes Handle (FromHandle wie oben): TaskbarIcon
+    /// ruft bei jedem Wechsel Dispose auf dem alten Icon auf. Ein Icon mit eigenem
+    /// Handle wäre danach zerstört und die nächste Rückkehr nach Idle würde abstürzen.
+    /// </summary>
     private static Icon LoadLogo()
     {
         using var stream = Application.GetResourceStream(
             new Uri("pack://application:,,,/Assets/Spitr.ico")).Stream;
-        return new Icon(stream, 32, 32);
+        using var icon = new Icon(stream, 32, 32);
+        using var bitmap = icon.ToBitmap();
+        return Icon.FromHandle(bitmap.GetHicon());
     }
 
     /// <summary>Kurze Tray-Benachrichtigung (z. B. „Ziel-Fenster ist erhöht …").</summary>
