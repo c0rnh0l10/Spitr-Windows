@@ -161,4 +161,11 @@ public class SmartSpacingTests
     {
         Assert.Equal(" hallo welt", SmartSpacing.Prepare("hallo  welt", 'a', enabled: true));
     }
+
+    [Fact]
+    public void NoLeadingSpaceAfterObjectReplacementCharacter()
+    {
+        // Leere Chromium-/Electron-Felder melden U+FFFC vor dem Caret.
+        Assert.Equal("hallo", SmartSpacing.Prepare("hallo", '\uFFFC', enabled: true));
+    }
 }

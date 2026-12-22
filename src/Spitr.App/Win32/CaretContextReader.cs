@@ -84,8 +84,15 @@ public static class CaretContextReader
             var focused = Automation.Value.FocusedElement();
             if (focused is null) return null;
 
-            var range = CaretRange(focused);
-            if (range is null) return null;
+            var range = CaretRange(focused, out var field);
+            if (range is null || field is null) return null;
+
+            // Chromium/Electron lässt den Range über den Feldanfang hinaus in die
+            // umgebende Seite wandern — am Feldanfang gar nicht erst zurückgehen.
+            if (range.CompareEndpoints(TextPatternRangeEndpoint.Start, field, TextPatternRangeEndpoint.Start) <= 0)
+            {
+                return null;
+            }
 
             // Startpunkt des Caret-Ranges um ein Zeichen nach hinten ziehen;
             // 0 bewegte Einheiten = Feldanfang → nichts davor.
@@ -113,14 +120,17 @@ public static class CaretContextReader
     /// leerer Selektion genau die Caret-Position (so liest auch das
     /// macOS-Original über die Selected-Text-Range). Der Fallback zählt:
     /// WPF-TextBoxen etwa bieten nur TextPattern, kein TextPattern2.
+    /// <paramref name="field"/> ist der gesamte Textbereich des Elements.
     /// </summary>
-    private static ITextRange? CaretRange(AutomationElement focused)
+    private static ITextRange? CaretRange(AutomationElement focused, out ITextRange? field)
     {
+        field = null;
         if (focused.Patterns.Text2.TryGetPattern(out var text2))
         {
             var caret = text2.GetCaretRange(out var isActive);
             if (isActive && caret is not null)
             {
+                field = text2.DocumentRange;
                 return caret.Clone();
             }
         }
@@ -130,6 +140,7 @@ public static class CaretContextReader
             var selection = text.GetSelection();
             if (selection is { Length: > 0 })
             {
+                field = text.DocumentRange;
                 return selection[0].Clone();
             }
         }

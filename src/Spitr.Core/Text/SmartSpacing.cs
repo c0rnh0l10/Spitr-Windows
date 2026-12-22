@@ -16,6 +16,9 @@ public static partial class SmartSpacing
     /// <summary>Öffnende Klammern und Anführungszeichen („ “ ‘ «) — davon nicht durch ein Leerzeichen trennen.</summary>
     private const string OpeningBracketsAndQuotes = "([{“„‘«";
 
+    /// <summary>U+FFFC: Platzhalter, den UIA für eingebettete Objekte statt echtem Text liefert.</summary>
+    private const char ObjectReplacement = '\uFFFC';
+
     /// <summary>Läufe von 2+ Leerzeichen/Tabs — werden zu einem einzelnen Leerzeichen (einzelne Tabs bleiben).</summary>
     [GeneratedRegex("[ \\t]{2,}")]
     private static partial Regex SpaceRuns();
@@ -39,7 +42,7 @@ public static partial class SmartSpacing
         // Satzzeichen, die ans vorige Wort anschließen, bekommen nie ein Leerzeichen.
         if (TrailingPunctuation.Contains(text[0])) return false;
         if (precedingCharacter is not { } prev) return false; // unbekannt → nicht raten
-        if (char.IsWhiteSpace(prev)) return false;
+        if (char.IsWhiteSpace(prev) || prev == ObjectReplacement) return false;
         // Auch nicht von einer öffnenden Klammer / einem öffnenden Anführungszeichen trennen.
         if (OpeningBracketsAndQuotes.Contains(prev)) return false;
         return true;
