@@ -312,6 +312,26 @@ public sealed class RecordingControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task FailedPrewarmIsRetriedOnNextDictation()
+    {
+        // Erststart: das Modell fehlt beim Prewarm und wird erst danach geladen.
+        _settings.PlayReadyChime = false;
+        _engine.PrepareException = new TranscriptionException(
+            TranscriptionErrorKind.ModelMissing, "Modell fehlt");
+        _controller.Activate();
+        await WaitUntil(() => _engine.PrepareCount == 1, "Prewarm");
+
+        _engine.PrepareException = null;
+        _engine.NextResults.Enqueue("jetzt klappt es");
+        _audio.NextBuffer = LoudBuffer();
+        _hotkey.RaisePressed(false);
+        _hotkey.RaiseReleased();
+
+        await WaitUntil(() => _insertion.Inserted.Count == 1, "Einfügung nach Modell-Download");
+        Assert.Equal(2, _engine.PrepareCount);
+    }
+
+    [Fact]
     public async Task ReinsertLastReinsertsPreviousDictation()
     {
         _settings.PlayReadyChime = false;
@@ -404,6 +424,8 @@ public sealed class RecordingControllerTests : IDisposable
         public bool IsAvailable => true;
 
         public int PrepareCount;
+        /// <summary>Wenn gesetzt: Prepare schlägt synchron fehl (wie bei fehlendem Modell).</summary>
+        public Exception? PrepareException;
         public Queue<string> NextResults { get; } = new();
         public Exception? NextException;
         public List<AudioBuffer> ReceivedBuffers { get; } = [];
@@ -413,7 +435,7 @@ public sealed class RecordingControllerTests : IDisposable
         public Task PrepareAsync(CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref PrepareCount);
-            return Task.CompletedTask;
+            return PrepareException is { } e ? Task.FromException(e) : Task.CompletedTask;
         }
 
         public async Task<string> TranscribeAsync(

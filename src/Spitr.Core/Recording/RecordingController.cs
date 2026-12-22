@@ -359,7 +359,10 @@ public sealed class RecordingController : INotifyPropertyChanged, IDisposable
         lock (_sync)
         {
             if (_enginePrepared) return Task.CompletedTask;
-            if (_prepareTask is { } running) return running;
+            // Nur einen LAUFENDEN Load teilen. Ein fehlgeschlagener darf nicht hängen
+            // bleiben: Schlägt PrepareAsync synchron fehl (Modell fehlt beim Erststart),
+            // läuft das catch unten noch VOR der Zuweisung an _prepareTask.
+            if (_prepareTask is { IsCompleted: false } running) return running;
             engine = _engine;
             _prepareTask = PrepareAndMark(engine);
             return _prepareTask;
