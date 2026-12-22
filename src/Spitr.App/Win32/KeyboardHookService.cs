@@ -46,7 +46,7 @@ public sealed class KeyboardHookService : IHotkeyService, IDisposable
     /// <summary>An den Hook-Thread: Hook aus- und wieder einhängen (nach Resume/Unlock).</summary>
     private const uint WmRehook = WM_APP + 2;
 
-    /// <summary>Poll-Intervall des Stuck-Key-Watchdogs.</summary>
+    /// <summary>Poll-Intervall des Watchdogs für die Halte-Obergrenze.</summary>
     private const int WatchdogIntervalMs = 250;
 
     /// <summary>Harte Obergrenze für einen einzelnen Halt (5 Minuten).</summary>
@@ -81,7 +81,7 @@ public sealed class KeyboardHookService : IHotkeyService, IDisposable
     private readonly Channel<HookEvent> _events = Channel.CreateUnbounded<HookEvent>(
         new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
 
-    /// <summary>Stuck-Key-Watchdog; läuft nur, während die Taste als gehalten gilt.</summary>
+    /// <summary>Watchdog der Halte-Obergrenze; läuft nur, während die Taste als gehalten gilt.</summary>
     private readonly Timer _watchdog;
 
     /// <summary>Signalisiert, dass der Hook-Thread installiert hat und seine Queue steht.</summary>
@@ -490,28 +490,20 @@ public sealed class KeyboardHookService : IHotkeyService, IDisposable
     // ------------------------------------------------------------------ Watchdog
 
     /// <summary>
-    /// LL-Hooks sind best-effort: unter Last kann das KeyUp verloren gehen und
-    /// die Aufnahme liefe endlos. Solange „gehalten" gilt, wird alle 250 ms der
-    /// echte Tastenzustand gegengeprüft und ein verlorenes Release synthetisiert;
-    /// zusätzlich gilt eine harte 5-Minuten-Kappe pro Halt.
+    /// LL-Hooks sind best-effort: geht das KeyUp verloren, liefe die Aufnahme
+    /// endlos. Deshalb gilt eine harte 5-Minuten-Kappe pro Halt; außerdem
+    /// beendet ein erneuter Tastendruck die Aufnahme (dessen KeyUp kommt an).
+    /// GetAsyncKeyState taugt hier NICHT als Gegenprobe: Weil der Hook die Taste
+    /// schluckt, meldet Windows sie immer als nicht gedrückt.
     /// </summary>
     private void WatchdogTick(object? state)
     {
         try
         {
             if (Volatile.Read(ref _heldState) != 1) return;
+            if (Environment.TickCount64 - Volatile.Read(ref _heldSinceMs) <= MaxHoldDurationMs) return;
 
-            var physicallyDown = PInvoke.GetAsyncKeyState(_holdVk) < 0;
-            var overCap = Environment.TickCount64 - Volatile.Read(ref _heldSinceMs) > MaxHoldDurationMs;
-            if (physicallyDown && !overCap) return;
-
-            if (Interlocked.CompareExchange(ref _heldState, 0, 1) == 1)
-            {
-                _log.Notice(overCap
-                    ? "watchdog: hold exceeded hard cap, forcing release"
-                    : "watchdog: lost release recovered, synthesizing release");
-                _events.Writer.TryWrite(new HookEvent(HookEventKind.Release, false));
-            }
+            ReleaseIfHeld("watchdog: hold exceeded hard cap, forcing release");
         }
         catch (Exception ex)
         {
@@ -519,10 +511,20 @@ public sealed class KeyboardHookService : IHotkeyService, IDisposable
         }
     }
 
+    /// <summary>Beendet einen laufenden Halt genau einmal, ohne auf das KeyUp zu warten.</summary>
+    private void ReleaseIfHeld(string reason)
+    {
+        if (Interlocked.CompareExchange(ref _heldState, 0, 1) != 1) return;
+        _log.Notice(reason);
+        _events.Writer.TryWrite(new HookEvent(HookEventKind.Release, false));
+    }
+
     // -------------------------------------------------------------- SystemEvents
 
     private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
     {
+        // Das KeyUp kann im Standby verloren gehen — Mikro sofort schließen.
+        if (e.Mode == PowerModes.Suspend) ReleaseIfHeld("suspend while held, forcing release");
         if (e.Mode != PowerModes.Resume) return;
         try
         {
@@ -537,6 +539,8 @@ public sealed class KeyboardHookService : IHotkeyService, IDisposable
 
     private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
     {
+        // Auf dem Sperrbildschirm sieht der Hook kein KeyUp — Mikro sofort schließen.
+        if (e.Reason == SessionSwitchReason.SessionLock) ReleaseIfHeld("session locked while held, forcing release");
         if (e.Reason != SessionSwitchReason.SessionUnlock) return;
         try
         {
